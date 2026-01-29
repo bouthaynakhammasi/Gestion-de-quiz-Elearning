@@ -18,47 +18,58 @@
                 <tr>
                     <th>ID</th>
                     <th>Titre</th>
-                    <th>Cours associé</th>
-                    <th>Visibilité</th>
-                    <th class="text-end">Actions</th>
+                    <th>Description</th>
+                    <th>Cours</th>
+                    <th>Points</th>
+                    <th>Publié</th>
+                    <th>Visible</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
             {% for quiz in quizzes %}
                 <tr>
                     <td>{{ quiz.id }}</td>
-                    <td>{{ quiz.title }}</td>
+                    <td>{{ quiz.title ?? 'Sans titre' }}</td>
+                    <td>{{ quiz.description ? (quiz.description|slice(0, 50) ~ '...') : 'Aucune description' }}</td>
                     <td>
                         {% if quiz.cours is defined and quiz.cours is not null %}
                             {{ quiz.cours.title }}
                         {% else %}
-                            <span class="text-muted">Aucun cours associé</span>
+                            <span class="text-muted">Aucun cours</span>
                         {% endif %}
-
+                    </td>
+                    <td>{{ quiz.totalPoints ?? 0 }}</td>
+                    <td>
+                        <span class="badge bg-{{ quiz.isPublished ? 'success' : 'secondary' }}">
+                            {{ quiz.isPublished ? 'Oui' : 'Non' }}
+                        </span>
                     </td>
                     <td>
-                        <form action="{{ path('app_quiz_admin_toggle_visibility', {'id': quiz.id}) }}" method="post" class="d-inline">
-                            <input type="hidden" name="_token" value="{{ csrf_token('toggle_visibility' ~ quiz.id) }}">
-                            <button type="submit" class="btn btn-sm {{ quiz.isVisible ? 'btn-success' : 'btn-secondary' }}">
-                                <i class="fas {{ quiz.isVisible ? 'fa-eye' : 'fa-eye-slash' }}"></i>
-                                {{ quiz.isVisible ? 'Visible' : 'Masqué' }}
-                            </button>
-                        </form>
+                        <span class="badge bg-{{ quiz.isVisible ? 'success' : 'secondary' }}">
+                            {{ quiz.isVisible ? 'Oui' : 'Non' }}
+                        </span>
                     </td>
-                    <td class="text-end">
+                    <td>
                         <div class="btn-group" role="group">
-                            <a href="{{ path('app_quiz_admin_edit', {'id': quiz.id}) }}"
-                               class="btn btn-warning btn-sm"
-                               title="Modifier">
-                                <i class="fas fa-edit"></i> Modifier
+                            <a href="{{ path('app_quiz_admin_edit', {'id': quiz.id}) }}" class="btn btn-sm btn-warning" title="Modifier">
+                                <i class="fas fa-edit"></i>
                             </a>
-                            <form method="post"
-                                  action="{{ path('app_quiz_admin_delete', {'id': quiz.id}) }}"
-                                  onsubmit="return confirm('Êtes-vous sûr de vouloir supprimer ce quiz ?');"
-                                  class="d-inline">
+                            
+                            <form action="{{ path('app_quiz_admin_toggle_visibility', {'id': quiz.id}) }}" method="post" class="d-inline">
+                                <input type="hidden" name="_token" value="{{ csrf_token('toggle_visibility' ~ quiz.id) }}">
+                                <button type="submit" class="btn btn-sm btn-{{ quiz.isVisible ? 'secondary' : 'success' }}" title="{{ quiz.isVisible ? 'Cacher' : 'Afficher' }}">
+                                    <i class="fas fa-{{ quiz.isVisible ? 'eye-slash' : 'eye' }}"></i>
+                                </button>
+                            </form>
+                            
+                            <form action="{{ path('app_quiz_admin_delete', {'id': quiz.id}) }}" 
+                                  method="post" 
+                                  class="d-inline"
+                                  onsubmit="return confirm('Êtes-vous sûr de vouloir supprimer ce quiz ?');">
                                 <input type="hidden" name="_token" value="{{ csrf_token('delete' ~ quiz.id) }}">
-                                <button class="btn btn-danger btn-sm" title="Supprimer">
-                                    <i class="fas fa-trash"></i> Supprimer
+                                <button type="submit" class="btn btn-sm btn-danger" title="Supprimer">
+                                    <i class="fas fa-trash"></i>
                                 </button>
                             </form>
                         </div>
@@ -66,7 +77,7 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="5" class="text-center">Aucun quiz trouvé</td>
+                    <td colspan="8" class="text-center">Aucun quiz trouvé</td>
                 </tr>
             {% endfor %}
             </tbody>

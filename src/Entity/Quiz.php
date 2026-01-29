@@ -6,8 +6,12 @@ use App\Repository\QuizRepository;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Validator\Constraints as Assert;
+use DateTimeImmutable;
+use App\Entity\User;
 
 #[ORM\Entity(repositoryClass: QuizRepository::class)]
+#[ORM\HasLifecycleCallbacks]
 class Quiz
 {
     #[ORM\Id]
@@ -16,9 +20,12 @@ class Quiz
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\NotBlank(message: "Le titre du quiz est requis.")]
+    #[Assert\Length(min: 5, max: 255, minMessage: "Le titre doit contenir au moins {{ limit }} caractères.")]
     private ?string $title = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(min: 10, max: 2000)]
     private ?string $description = null;
 
     #[ORM\ManyToOne(inversedBy: 'quizzes')]
@@ -28,6 +35,7 @@ class Quiz
 
 
     #[ORM\Column(type: 'integer', nullable: true)]
+    #[Assert\Positive(message: 'Les points totaux doivent être supérieurs à zéro.')]
     private ?int $totalPoints = null;
 
     /**
@@ -48,10 +56,24 @@ class Quiz
     #[ORM\Column(type: 'boolean')]
     private bool $isVisible = true;
 
+    #[ORM\ManyToOne(targetEntity: User::class)]
+    #[ORM\JoinColumn(nullable: true)]
+    private ?User $owner = null;
+
+    #[ORM\Column(type: 'boolean')]
+    private bool $isPersonal = false;
+
+    #[ORM\Column(type: 'datetime_immutable')]
+    private DateTimeImmutable $createdAt;
+
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $updatedAt = null;
+
     public function __construct()
     {
         $this->questions = new ArrayCollection();
         $this->quizResults = new ArrayCollection();
+        $this->createdAt = new DateTimeImmutable();
     }
 
     public function getId(): ?int
@@ -186,5 +208,51 @@ class Quiz
     {
         $this->isVisible = $isVisible;
         return $this;
+    }
+
+    public function getOwner(): ?User
+    {
+        return $this->owner;
+    }
+
+    public function setOwner(?User $owner): static
+    {
+        $this->owner = $owner;
+        return $this;
+    }
+
+    public function isPersonal(): bool
+    {
+        return $this->isPersonal;
+    }
+
+    public function setIsPersonal(bool $isPersonal): static
+    {
+        $this->isPersonal = $isPersonal;
+        return $this;
+    }
+
+    public function getCreatedAt(): DateTimeImmutable
+    {
+        return $this->createdAt;
+    }
+
+    public function getUpdatedAt(): ?DateTimeImmutable
+    {
+        return $this->updatedAt;
+    }
+
+    #[ORM\PrePersist]
+    public function prePersistTimestamp(): void
+    {
+        if (!$this->createdAt) {
+            $this->createdAt = new DateTimeImmutable();
+        }
+    }
+
+    #[ORM\PreUpdate]
+    public function preUpdateTimestamp(): void
+    {
+        $this->updatedAt = new DateTimeImmutable();
     }
 }

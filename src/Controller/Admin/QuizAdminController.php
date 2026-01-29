@@ -2,13 +2,14 @@
 
 
 
-namespace App\Controller;
+namespace App\Controller\Admin;
 
 use Doctrine\Common\Collections\ArrayCollection;
 use App\Entity\Quiz;
 use App\Entity\Question;        // <-- AJOUTE CECI
 use App\Entity\Answer;          // <-- AJOUTE CECI
 use App\Form\QuizType;
+use App\Form\QuestionType;
 use App\Repository\QuizRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -198,15 +199,45 @@ class QuizAdminController extends AbstractController
         return $this->redirectToRoute('app_quiz_admin_index');
     }
 
-    #[Route('/{id}', name: 'app_quiz_admin_delete', methods: ['POST'])]
+    #[Route('/{id}/delete', name: 'app_quiz_admin_delete', methods: ['POST'])]
     public function delete(Request $request, Quiz $quiz, EntityManagerInterface $entityManager): Response
     {
         if ($this->isCsrfTokenValid('delete'.$quiz->getId(), $request->request->get('_token'))) {
             $entityManager->remove($quiz);
             $entityManager->flush();
             $this->addFlash('success', 'Le quiz a été supprimé avec succès.');
+        } else {
+            $this->addFlash('error', 'Token CSRF invalide.');
         }
 
         return $this->redirectToRoute('app_quiz_admin_index');
+    }
+    
+    #[Route('/{id}/add-question', name: 'app_quiz_admin_add_question', methods: ['GET', 'POST'])]
+    public function addQuestion(Request $request, Quiz $quiz, EntityManagerInterface $entityManager): Response
+    {
+        $question = new Question();
+        $question->setQuiz($quiz);
+        $form = $this->createForm(QuestionType::class, $question);
+        
+        $form->handleRequest($request);
+        
+        if ($form->isSubmitted() && $form->isValid()) {
+            $entityManager->persist($question);
+            
+            // Mise à jour du total des points du quiz
+            $totalPoints = $quiz->getTotalPoints() + $question->getPoints();
+            $quiz->setTotalPoints($totalPoints);
+            
+            $entityManager->flush();
+            
+            $this->addFlash('success', 'La question a été ajoutée avec succès.');
+            return $this->redirectToRoute('app_quiz_admin_edit', ['id' => $quiz->getId()]);
+        }
+        
+        return $this->render('quiz_admin/add_question.html.twig', [
+            'quiz' => $quiz,
+            'form' => $form->createView(),
+        ]);
     }
 }

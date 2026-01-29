@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\Quiz;
+use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -40,4 +41,38 @@ class QuizRepository extends ServiceEntityRepository
     //            ->getOneOrNullResult()
     //        ;
     //    }
+
+    /**
+     * Find quizzes owned by a given user
+     *
+     * @return Quiz[]
+     */
+    public function findByOwner(User $owner): array
+    {
+        return $this->createQueryBuilder('q')
+            ->andWhere('q.owner = :owner')
+            ->setParameter('owner', $owner)
+            ->orderBy('q.createdAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Find personal quizzes accessible by a user
+     *
+     * @return Quiz[]
+     */
+    public function findPersonalByOwner(User $owner): array
+    {
+        return $this->createQueryBuilder('q')
+            ->andWhere('q.isPersonal = :personal')
+            ->andWhere('q.owner = :owner')
+            ->setParameters([
+                'personal' => true,
+                'owner' => $owner,
+            ])
+            ->orderBy('q.createdAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+    }
 }

@@ -292,6 +292,10 @@
 {% endblock %}
 
 {% block body %}
+    {# Determine whether the form should be editable. Controller can override by passing editable variable. Otherwise it's based on role. #}
+    {% set editable = editable is defined ? editable : is_granted('ROLE_ADMIN') %}
+    {% set disabledAttr = not editable ? {'disabled': 'disabled', 'aria-disabled': 'true'} : {} %}
+
     <div class="container">
         <div class="header">
             <h1>📝 {% if quiz.id is defined and quiz.id %}Modifier le Quiz{% else %}Créer un Nouveau Quiz{% endif %}</h1>
@@ -300,6 +304,14 @@
 
         <div class="content">
             {{ form_start(form, {'attr': {'id': 'quizForm'}}) }}
+
+                {# If not editable, notify the user #}
+                {% if not editable %}
+                    <div style="padding: 10px; margin-bottom: 15px; border-radius: 8px; background: #fff7ed; color: #92400e;">
+                        ⚠️ Vous n'êtes pas autorisé à modifier ce quiz. Le formulaire est en lecture seule.
+                    </div>
+                {% endif %}
+
                 <!-- Informations générales -->
                 <div class="section">
                     <h2 class="section-title">
@@ -308,31 +320,63 @@
 
                     <div class="form-group">
                         {{ form_label(form.title, 'Titre du Quiz *') }}
-                        {{ form_widget(form.title, {'attr': {'placeholder': 'Ex: Quiz de Mathématiques - Chapitre 1'}}) }}
+                        {# Add HTML5 validations, minlength, maxlength and conditionally disable the field if not editable #}
+                        {{ form_widget(form.title, {'attr':
+                            ({
+                                'placeholder': 'Ex: Quiz de Mathématiques - Chapitre 1',
+                                'required': 'required',
+                                'minlength': '5',
+                                'maxlength': '255'
+                            }|merge(disabledAttr)
+                        )}) }}
                     </div>
 
                     <div class="form-group">
                         {{ form_label(form.description, 'Description') }}
-                        {{ form_widget(form.description, {'attr': {'placeholder': 'Décrivez brièvement le contenu et les objectifs de ce quiz...'}}) }}
+                        {{ form_widget(form.description, {'attr': ({
+                            'placeholder': 'Décrivez brièvement le contenu et les objectifs de ce quiz...',
+                            'minlength': '10',
+                            'maxlength': '2000'
+                        }|merge(disabledAttr)) }) }}
                     </div>
 
                     <div class="input-group">
                         <div class="form-group" style="flex: 2;">
                             {{ form_label(form.cours, 'Cours Associé') }}
-                            {{ form_widget(form.cours, {'attr': {'class': 'form-control'}}) }}
+                            {{ form_widget(form.cours, {'attr': ({'class': 'form-control'}|merge(disabledAttr)) }) }}
                         </div>
 
                         <div class="form-group" style="flex: 1;">
                             {{ form_label(form.totalPoints, 'Points Totaux') }}
                             {{ form_widget(form.totalPoints, {
-                                'attr': {
+                                'attr': ({
                                     'class': 'form-control',
                                     'min': '1',
-                                    'value': form.totalPoints.vars.value|default('10')
-                                }
+                                    'max': '9999',
+                                    'value': form.totalPoints.vars.value|default('10'),
+                                    'required': 'required'
+                                }|merge(disabledAttr))
                             }) }}
                         </div>
                     </div>
+
+                    <div class="form-group">
+                        {% if form.isPersonal is defined %}
+                            {{ form_label(form.isPersonal, 'Quiz Personnel') }}
+                            {{ form_widget(form.isPersonal, {'attr': ({ }|merge(disabledAttr))}) }}
+                        {% else %}
+                            {# show a simple checkbox fallback if the form field is not present #}
+                            <label>Quiz Personnel</label>
+                            <input type="checkbox" name="isPersonal" {% if not editable %}disabled{% endif %} {% if quiz.isPersonal %}checked{% endif %}>
+                        {% endif %}
+                    </div>
+
+                    {% if quiz.owner is defined and quiz.owner %}
+                        <div class="form-group">
+                            <label>Auteur</label>
+                            <input type="text" class="form-control" value="{{ quiz.owner.username }}" readonly>
+                        </div>
+                    {% endif %}
                 </div>
 
                 <!-- Questions -->
@@ -354,7 +398,8 @@
                         </div>
                     </div>
 
-                    <button type="button" class="btn btn-add" onclick="addQuestion()">
+                    {# Disable the add question button if not editable #}
+                    <button type="button" class="btn btn-add" onclick="addQuestion()" {% if not editable %}disabled aria-disabled="true"{% endif %}>
                         ➕ Ajouter une Question
                     </button>
                 </div>
@@ -364,7 +409,7 @@
                     <a href="{{ path('app_quiz_admin_index') }}" class="btn btn-secondary">
                         ← Retour à la Liste
                     </a>
-                    <button type="submit" class="btn btn-primary">
+                    <button type="submit" class="btn btn-primary" {% if not editable %}disabled aria-disabled="true"{% endif %}>
                         💾 Enregistrer le Quiz
                     </button>
                 </div>
@@ -373,33 +418,146 @@
     </div>
 
     <script>
+        // Export the twig 'editable' value to JS (true/false)
+        const editable = {{ editable ? 'true' : 'false' }};
+
         let questionCounter = 0;
         let questionData = [];
+
+        function showAlert(msg) {
+            // fallback if you prefer custom UI - simple alert for now
+            alert(msg);
+        }
 
         document.addEventListener('DOMContentLoaded', function() {
             // Initialiser le compteur de questions
             updateQuestionCount();
-            
+
+            // Disable UI if not editable
+            if (!editable) {
+                // disable existing buttons (if any), the add question button is already disabled via twig
+                document.querySelectorAll('.btn-remove, .btn-add-answer').forEach(el => {
+                    el.disabled = true;
+                    el.setAttribute('aria-disabled', 'true');
+                });
+            }
+
             // Gérer la soumission du formulaire
             document.getElementById('quizForm').addEventListener('submit', function(e) {
                 e.preventDefault();
-                
+
+                // If not editable, block submission
+                if (!editable) {
+                    showAlert('Vous n\'êtes pas autorisé à soumettre les modifications.');
+                    return;
+                }
+
+                // Validate using HTML5 native validation first
+                if (!this.checkValidity()) {
+                    // Let the browser display built-in constraint UI
+                    this.reportValidity();
+                    return;
+                }
+
+                // Run custom validation
+                if (!validateQuestionsAndTotals(this)) {
+                    return;
+                }
+
                 // Récupérer les données du formulaire
                 const formData = new FormData(this);
-                
+
                 // Ajouter les questions au formData
                 formData.append('questions', JSON.stringify(questionData));
-                
-                // Soumettre le formulaire via AJAX ou laisser la soumission normale se faire
+
+                // Soumettre le formulaire
                 this.submit();
             });
         });
 
+        function validateQuestionsAndTotals(form) {
+            // Verify there is at least one question if form has any
+            const questions = document.querySelectorAll('.question-item');
+            if (questions.length === 0) {
+                if (!confirm('Aucune question trouvée. Voulez-vous continuer sans questions?')) {
+                    return false;
+                }
+            }
+
+            // Validate each question correctness depending on type
+            let totalQuestionPoints = 0;
+            for (const q of questions) {
+                const typeSelect = q.querySelector('select[name*="[type]"]');
+                const type = typeSelect ? typeSelect.value : 'multiple_choice';
+
+                // Points check
+                const pointsInput = q.querySelector('input[name*="[points]"]');
+                const pointsValue = pointsInput ? parseInt(pointsInput.value || '0', 10) : 0;
+                totalQuestionPoints += pointsValue;
+
+                // Question text check
+                const textInput = q.querySelector('input[type="text"], textarea');
+                if (textInput && textInput.value.trim().length < 3) {
+                    showAlert('Chaque question doit comporter un énoncé de 3 caractères au minimum.');
+                    textInput.focus();
+                    return false;
+                }
+
+                if (type === 'multiple_choice') {
+                    const checkboxes = q.querySelectorAll('input[type="checkbox"][name*="[correct]"]');
+                    let anyChecked = false;
+                    checkboxes.forEach(cb => { if (cb.checked) anyChecked = true; });
+                    if (!anyChecked) {
+                        showAlert('Chaque question à choix multiple doit avoir au moins une réponse correcte.');
+                        return false;
+                    }
+                    // At least two answers
+                    const answersCount = q.querySelectorAll('.answer-item').length;
+                    if (answersCount < 2) {
+                        showAlert('Chaque question à choix multiple doit contenir au minimum 2 réponses.');
+                        return false;
+                    }
+                } else if (type === 'true_false') {
+                    const radios = q.querySelectorAll('input[type="radio"]');
+                    let selected = false;
+                    radios.forEach(r => { if (r.checked) selected = true; });
+                    if (!selected) {
+                        showAlert('Chaque question Vrai/Faux doit avoir une réponse sélectionnée.');
+                        return false;
+                    }
+                } else if (type === 'short_answer') {
+                    const inputAnswer = q.querySelector('input[name*="[correct_answer]"], textarea');
+                    if (!inputAnswer || inputAnswer.value.trim().length === 0) {
+                        showAlert('Chaque question à réponse courte doit contenir la réponse attendue.');
+                        return false;
+                    }
+                }
+            }
+
+            // Validate total points if set
+            const totalPointsElem = form.querySelector('input[name*="[totalPoints]"], input[id*="_totalPoints"]');
+            if (totalPointsElem) {
+                const declaredTotal = parseInt(totalPointsElem.value || '0', 10);
+                if (declaredTotal < totalQuestionPoints) {
+                    showAlert(`Les points totaux (${declaredTotal}) sont inférieurs à la somme des points des questions (${totalQuestionPoints}).`);
+                    totalPointsElem.focus();
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         function addQuestion() {
+            if (!editable) {
+                showAlert('Vous n\'êtes pas autorisé à ajouter une question.');
+                return;
+            }
+
             questionCounter++;
             const questionId = 'q' + Date.now();
             const questionsArea = document.getElementById('questionsArea');
-            
+
             // Supprimer l'état vide s'il existe
             const emptyState = questionsArea.querySelector('.empty-state');
             if (emptyState) {
@@ -412,18 +570,18 @@
             questionDiv.innerHTML = `
                 <div class="question-header">
                     <strong style="color: #667eea;">Question ${questionCounter}</strong>
-                    <button type="button" onclick="removeQuestion(this)" class="btn-remove">
+                    <button type="button" onclick="removeQuestion(this)" class="btn-remove" ${!editable ? 'disabled aria-disabled="true"' : ''}>
                         ×
                     </button>
                 </div>
                 <div class="form-group">
                     <label>Énoncé de la question *</label>
                     <input type="text" name="questions[${questionId}][text]" required 
-                           placeholder="Entrez votre question...">
+                           placeholder="Entrez votre question..." ${!editable ? 'disabled' : ''}>
                 </div>
                 <div class="form-group">
                     <label>Type de question *</label>
-                    <select name="questions[${questionId}][type]" onchange="updateQuestionType(this)" required>
+                    <select name="questions[${questionId}][type]" onchange="updateQuestionType(this)" required ${!editable ? 'disabled' : ''}>
                         <option value="multiple_choice">Choix multiple</option>
                         <option value="true_false">Vrai/Faux</option>
                         <option value="short_answer">Réponse courte</option>
@@ -431,49 +589,59 @@
                 </div>
                 <div class="answers-container" id="answers-${questionId}">
                     <div class="answer-item">
-                        <input type="text" name="questions[${questionId}][answers][0][text]" placeholder="Réponse 1" required>
-                        <input type="checkbox" name="questions[${questionId}][answers][0][correct]" value="1">
+                        <input type="text" name="questions[${questionId}][answers][0][text]" placeholder="Réponse 1" required ${!editable ? 'disabled' : ''}>
+                        <input type="checkbox" name="questions[${questionId}][answers][0][correct]" value="1" ${!editable ? 'disabled' : ''}>
                         <span>Correcte</span>
-                        <button type="button" class="btn-remove" onclick="removeAnswer(this)">&nbsp;</button>
+                        <button type="button" class="btn-remove" ${!editable ? 'disabled aria-disabled="true"' : ''} onclick="removeAnswer(this)">&nbsp;</button>
                     </div>
                     <div class="answer-item">
-                        <input type="text" name="questions[${questionId}][answers][1][text]" placeholder="Réponse 2" required>
-                        <input type="checkbox" name="questions[${questionId}][answers][1][correct]" value="1">
+                        <input type="text" name="questions[${questionId}][answers][1][text]" placeholder="Réponse 2" required ${!editable ? 'disabled' : ''}>
+                        <input type="checkbox" name="questions[${questionId}][answers][1][correct]" value="1" ${!editable ? 'disabled' : ''}>
                         <span>Correcte</span>
-                        <button type="button" class="btn-remove" onclick="removeAnswer(this)">&nbsp;</button>
+                        <button type="button" class="btn-remove" ${!editable ? 'disabled aria-disabled="true"' : ''} onclick="removeAnswer(this)">&nbsp;</button>
                     </div>
                 </div>
-                <button type="button" class="btn-add-answer" onclick="addAnswer('${questionId}')">
+                <button type="button" class="btn-add-answer" onclick="addAnswer('${questionId}')" ${!editable ? 'disabled aria-disabled="true"' : ''}>
                     Ajouter une réponse
                 </button>
                 <div class="form-group" style="margin-top: 15px;">
                     <label>Points pour cette question</label>
-                    <input type="number" name="questions[${questionId}][points]" value="1" min="1" required>
+                    <input type="number" name="questions[${questionId}][points]" value="1" min="1" required ${!editable ? 'disabled' : ''}>
                 </div>
             `;
-            
+
             questionsArea.appendChild(questionDiv);
             updateQuestionCount();
         }
 
         function addAnswer(questionId) {
+            if (!editable) {
+                showAlert('Vous n\'êtes pas autorisé à ajouter des réponses.');
+                return;
+            }
+
             const answersContainer = document.querySelector(`#answers-${questionId}`);
             const answerIndex = answersContainer.children.length;
-            
+
             const answerDiv = document.createElement('div');
             answerDiv.className = 'answer-item';
             answerDiv.innerHTML = `
                 <input type="text" name="questions[${questionId}][answers][${answerIndex}][text]" 
-                       placeholder="Réponse ${answerIndex + 1}" required>
-                <input type="checkbox" name="questions[${questionId}][answers][${answerIndex}][correct]" value="1">
+                       placeholder="Réponse ${answerIndex + 1}" required ${!editable ? 'disabled' : ''}>
+                <input type="checkbox" name="questions[${questionId}][answers][${answerIndex}][correct]" value="1" ${!editable ? 'disabled' : ''}>
                 <span>Correcte</span>
-                <button type="button" class="btn-remove" onclick="removeAnswer(this)">&nbsp;</button>
+                <button type="button" class="btn-remove" ${!editable ? 'disabled aria-disabled="true"' : ''} onclick="removeAnswer(this)">&nbsp;</button>
             `;
-            
+
             answersContainer.appendChild(answerDiv);
         }
 
         function removeAnswer(button) {
+            if (!editable) {
+                showAlert('Vous n\'êtes pas autorisé à supprimer des réponses.');
+                return;
+            }
+
             const answerItem = button.closest('.answer-item');
             if (answerItem && answerItem.parentElement.children.length > 1) {
                 answerItem.remove();
@@ -491,15 +659,15 @@
         function updateQuestionType(select) {
             const questionItem = select.closest('.question-item');
             const answersContainer = questionItem.querySelector('.answers-container');
-            
+
             if (select.value === 'true_false') {
                 answersContainer.innerHTML = `
                     <div class="answer-item">
-                        <input type="radio" name="${select.name.replace('[type]', '[correct_answer]')}" value="true" required>
+                        <input type="radio" name="${select.name.replace('[type]', '[correct_answer]')}" value="true" required ${!editable ? 'disabled' : ''}>
                         <span>Vrai</span>
                     </div>
                     <div class="answer-item">
-                        <input type="radio" name="${select.name.replace('[type]', '[correct_answer]')}" value="false" required>
+                        <input type="radio" name="${select.name.replace('[type]', '[correct_answer]')}" value="false" required ${!editable ? 'disabled' : ''}>
                         <span>Faux</span>
                     </div>
                 `;
@@ -507,7 +675,7 @@
                 answersContainer.innerHTML = `
                     <div class="form-group">
                         <input type="text" name="${select.name.replace('[type]', '[correct_answer]')}" 
-                               placeholder="Réponse attendue" required>
+                               placeholder="Réponse attendue" required ${!editable ? 'disabled' : ''}>
                     </div>
                 `;
             } else {
@@ -515,27 +683,32 @@
                 const questionId = questionItem.dataset.questionId;
                 answersContainer.innerHTML = `
                     <div class="answer-item">
-                        <input type="text" name="questions[${questionId}][answers][0][text]" placeholder="Réponse 1" required>
-                        <input type="checkbox" name="questions[${questionId}][answers][0][correct]" value="1">
+                        <input type="text" name="questions[${questionId}][answers][0][text]" placeholder="Réponse 1" required ${!editable ? 'disabled' : ''}>
+                        <input type="checkbox" name="questions[${questionId}][answers][0][correct]" value="1" ${!editable ? 'disabled' : ''}>
                         <span>Correcte</span>
-                        <button type="button" class="btn-remove" onclick="removeAnswer(this)">&nbsp;</button>
+                        <button type="button" class="btn-remove" ${!editable ? 'disabled aria-disabled="true"' : ''} onclick="removeAnswer(this)">&nbsp;</button>
                     </div>
                     <div class="answer-item">
-                        <input type="text" name="questions[${questionId}][answers][1][text]" placeholder="Réponse 2" required>
-                        <input type="checkbox" name="questions[${questionId}][answers][1][correct]" value="1">
+                        <input type="text" name="questions[${questionId}][answers][1][text]" placeholder="Réponse 2" required ${!editable ? 'disabled' : ''}>
+                        <input type="checkbox" name="questions[${questionId}][answers][1][correct]" value="1" ${!editable ? 'disabled' : ''}>
                         <span>Correcte</span>
-                        <button type="button" class="btn-remove" onclick="removeAnswer(this)">&nbsp;</button>
+                        <button type="button" class="btn-remove" ${!editable ? 'disabled aria-disabled="true"' : ''} onclick="removeAnswer(this)">&nbsp;</button>
                     </div>
                 `;
             }
         }
 
         function removeQuestion(button) {
+            if (!editable) {
+                showAlert('Vous n\'êtes pas autorisé à supprimer cette question.');
+                return;
+            }
+
             if (confirm('Êtes-vous sûr de vouloir supprimer cette question ?')) {
                 const questionItem = button.closest('.question-item');
                 questionItem.remove();
                 updateQuestionCount();
-                
+
                 const questionsArea = document.getElementById('questionsArea');
                 if (questionsArea.children.length === 0) {
                     questionsArea.innerHTML = `
